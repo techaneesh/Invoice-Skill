@@ -1,8 +1,10 @@
-"""main.py — FastAPI endpoints: GET /health, POST /api/chat."""
+"""main.py — FastAPI endpoints: GET /health, POST /api/chat, and static frontend."""
 
+from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from models import ChatRequest, ChatResponse
 from database import check_db_connection
@@ -44,6 +46,16 @@ def health_check():
 def chat_endpoint(request: ChatRequest) -> ChatResponse:
     """Process natural language questions and return structured SQL results."""
     return process_chat(request)
+
+
+FRONTEND_DIR = Path(__file__).resolve().parent / "frontend"
+if FRONTEND_DIR.is_dir():
+    @app.get("/demo-guide", include_in_schema=False)
+    def demo_guide_page():
+        """Serve the Skill & Demo Guide HTML page."""
+        return FileResponse(FRONTEND_DIR / "demo-guide.html")
+
+    app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
 
 
 if __name__ == "__main__":

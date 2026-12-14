@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Skill &amp; Demo Guide — Invoice Agent</title>
+    <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-page="guide">
+    <div class="app-shell">
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="brand-logo">🧾</div>
+                <div>
+                    <div class="brand-title">Invoice Agent</div>
+                    <div class="brand-sub">AI Skill &amp; DB POC</div>
+                </div>
+            </div>
+
+            <div>
+                <div class="nav-section-label">Workspace</div>
+                <nav class="nav-list">
+                    <a class="nav-link" href="index.html">💬 AI Chat Assistant</a>
+                    <a class="nav-link active" href="demo-guide.html">📘 Skill &amp; Demo Guide</a>
+                </nav>
+            </div>
+
+            <div class="sidebar-spacer"></div>
+
+            <div class="status-panel">
+                <div class="nav-section-label">System Status</div>
+                <div class="status-row">
+                    <span>Backend API</span>
+                    <span id="status-api" class="status-pill warn"><span class="status-dot"></span>Checking</span>
+                </div>
+                <div class="status-row">
+                    <span>PostgreSQL</span>
+                    <span id="status-db" class="status-pill warn"><span class="status-dot"></span>Checking</span>
+                </div>
+            </div>
+        </aside>
+
+        <main class="main-area">
+            <header class="mobile-bar">
+                <div class="brand-title">📘 Demo Guide</div>
+                <nav class="mobile-nav">
+                    <a href="index.html">Chat</a>
+                    <a class="active" href="demo-guide.html">Demo Guide</a>
+                </nav>
+            </header>
+
+            <div class="guide-scroll">
+                <div class="guide-container">
+                    <div class="hero-banner">
+                        <div class="hero-eyebrow">Presentation Reference • 1-Click Copy</div>
+                        <h1>Invoice Skill Guide &amp; Demo Playbook</h1>
+                        <p>Use this page during your demo to walk through the architecture, explain each capability, and copy verified test questions in 1 click.</p>
+                    </div>
+
+                    <div class="flow-grid">
+                        <div class="flow-card">
+                            <div class="flow-num">Step 1</div>
+                            <h3>User Question</h3>
+                            <p>Natural-language prompt sent to FastAPI <code>/api/chat</code>.</p>
+                        </div>
+                        <div class="flow-card">
+                            <div class="flow-num">Step 2</div>
+                            <h3>Intent Router</h3>
+                            <p>Blocks writes, clarifies vague prompts, or picks <code>GeneralQuery</code> vs <code>InvoiceSkill</code>.</p>
+                        </div>
+                        <div class="flow-card">
+                            <div class="flow-num">Step 3</div>
+                            <h3>Skill Execution</h3>
+                            <p><code>InvoiceSkill</code> runs 4 deterministic tools or generates SQL with 9 domain rules.</p>
+                        </div>
+                        <div class="flow-card">
+                            <div class="flow-num">Step 4</div>
+                            <h3>AST + Read-Only DB</h3>
+                            <p>SQLGlot validates AST allowlists; PostgreSQL runs inside a read-only transaction.</p>
+                        </div>
+                    </div>
+
+                    <div class="tabs-bar" role="tablist">
+                        <button class="tab-btn active" type="button" data-tab="tab-general">GeneralQuery</button>
+                        <button class="tab-btn" type="button" data-tab="tab-summary">1. Invoice Summary</button>
+                        <button class="tab-btn" type="button" data-tab="tab-receivables">2. Receivables &amp; Aging</button>
+                        <button class="tab-btn" type="button" data-tab="tab-audit">3. Invoice Audit</button>
+                        <button class="tab-btn" type="button" data-tab="tab-reminder">4. Payment Reminder</button>
+                        <button class="tab-btn" type="button" data-tab="tab-sql">5. AI SQL (9 Rules)</button>
+                    </div>
+
+                    <!-- Tab 1: GeneralQuery -->
+                    <section id="tab-general" class="tab-panel active">
+                        <div class="speaker-card slate">
+                            <h2>🏷️ GeneralQuery — Customer Directory &amp; Product Catalog</h2>
+                            <p><strong>What it does:</strong> Answers standalone questions about <code>customers</code> (email, city, phone) and <code>products</code> (category, catalog price, stock) without using invoice logic.</p>
+                            <p><strong>Demo note:</strong> Questions about customer spend or product sales automatically route to <code>InvoiceSkill</code> instead.</p>
+                        </div>
+                        <div class="copy-grid">
+                            <div class="copy-card">
+                                <span class="copy-text">Show all products in the electronics category.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Find customer CUST-101's email.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Which products have stock below 30?</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">List all customers in Mumbai.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Tab 2: Invoice Summary -->
+                    <section id="tab-summary" class="tab-panel">
+                        <div class="speaker-card">
+                            <h2>Tool 1: invoice_summary (Full Invoice Card)</h2>
+                            <p><strong>What it does:</strong> Deterministic Python + SQL tool joining <code>invoices</code>, <code>customers</code>, JSONB <code>items</code>, and <code>products</code> for one invoice number—zero LLM SQL guessing.</p>
+                            <p><strong>When it triggers:</strong> Prompt has an invoice ID (e.g. <code>INV-205</code>) with <em>full</em>, <em>summary</em>, <em>breakdown</em>, <em>receipt</em>, <em>statement</em>, or <em>document</em>.</p>
+                            <p><strong>Output:</strong> Customer contact summary, payment status, ₹ total, and complete itemized product table.</p>
+                        </div>
+                        <div class="copy-grid">
+                            <div class="copy-card">
+                                <span class="copy-text">Show full invoice summary for INV-205.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Give me the complete breakdown of INV-214.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Generate a receipt for INV-209.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Tab 3: Receivables & Aging -->
+                    <section id="tab-receivables" class="tab-panel">
+                        <div class="speaker-card">
+                            <h2>Tool 2: receivables_summary (Payment &amp; Aging Report)</h2>
+                            <p><strong>What it does:</strong> Totals all issued invoices by <code>payment_status</code> (<code>paid</code>, <code>unpaid</code>, <code>partially_paid</code>, <code>overdue</code>), computes collection %, and groups open exposure into <code>0–15d</code>, <code>16–30d</code>, and <code>31+d</code> age buckets.</p>
+                            <p><strong>When it triggers:</strong> <em>receivable</em>, <em>aging</em>, <em>payment summary</em>, <em>payment overview</em>, or <em>collection rate</em>.</p>
+                            <p><strong>Output:</strong> Executive receivables summary + open invoices sorted oldest-first.</p>
+                        </div>
+                        <div class="copy-grid">
+                            <div class="copy-card">
+                                <span class="copy-text">Show receivables and aging summary.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Give me a payment overview of our invoices.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">What is our collection rate and aging?</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Tab 4: Invoice Audit -->
+                    <section id="tab-audit" class="tab-panel">
+                        <div class="speaker-card">
+                            <h2>Tool 3: invoice_audit (Data Integrity &amp; Credit Risk Check)</h2>
+                            <p><strong>What it does:</strong> Verifies (1) <code>qty × unit_price == line_total</code>, (2) <code>sum(line_total) == total_amount</code>, (3) billed vs catalog price drift, (4) excluded <code>void</code> invoice value, and (5) customers with both <code>overdue</code> and new <code>unpaid</code> invoices.</p>
+                            <p><strong>When it triggers:</strong> <em>audit</em>, <em>mismatch</em>, <em>discrepancy</em>, <em>calculation error</em>, <em>price drift</em>, <em>integrity check</em>, or <em>credit risk</em>.</p>
+                            <p><strong>Output:</strong> 5-row verification table (<code>PASS</code>, <code>INFO</code>, <code>ALERT</code> flagging e.g. <code>CUST-101</code>).</p>
+                        </div>
+                        <div class="copy-grid">
+                            <div class="copy-card">
+                                <span class="copy-text">Audit all invoices for calculation errors or price mismatches.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Run an integrity check on our invoices.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Check for invoice discrepancies or credit risk.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Tab 5: Payment Reminder -->
+                    <section id="tab-reminder" class="tab-panel">
+                        <div class="speaker-card">
+                            <h2>Tool 4: payment_reminder (Grounded Email Follow-Up Draft)</h2>
+                            <p><strong>What it does:</strong> Queries real open issued invoices for a customer (or all overdue customers) and drafts a ready-to-send payment reminder using exact invoice numbers, dates, and ₹ totals from PostgreSQL.</p>
+                            <p><strong>When it triggers:</strong> <em>reminder</em>, <em>follow up</em>, <em>dunning</em>, or <em>draft</em> + <em>email</em>/<em>notice</em>/<em>payment</em>.</p>
+                            <p><strong>Output:</strong> Recipient email, subject line, itemized reminder body, and open invoice table.</p>
+                        </div>
+                        <div class="copy-grid">
+                            <div class="copy-card">
+                                <span class="copy-text">Draft a payment reminder email for CUST-107.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Write follow-up notices for all overdue customers.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Prepare a dunning message for CUST-101.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Tab 6: AI SQL (9 Rules) -->
+                    <section id="tab-sql" class="tab-panel">
+                        <div class="speaker-card blue">
+                            <h2>Mode 5: sql_query (AI-Generated SQL + 9 Domain Rules)</h2>
+                            <p><strong>What it does:</strong> Handles any custom invoice, spend, or product-sales question using 9 strict SQL rules (void exclusion, header-only <code>SUM</code> to avoid JSONB double counting, <code>CROSS JOIN LATERAL</code> for line items, <code>LEFT JOIN</code> for 0-invoice customers, relative date math).</p>
+                            <p><strong>When it triggers:</strong> Any invoice, billing, spend, or sales question outside the 4 deterministic tools.</p>
+                            <p><strong>Output:</strong> Concise ₹-formatted natural-language answer plus interactive data table.</p>
+                        </div>
+                        <div class="copy-grid">
+                            <div class="copy-card">
+                                <span class="copy-text">Show invoice INV-205.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Show the latest invoice for customer CUST-101.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Which customer does invoice INV-205 belong to?</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Which products are included in invoice INV-205?</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Show each product's quantity and price in invoice INV-205.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Show all unpaid invoices.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Show unpaid invoices above ₹10,000.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Find invoices issued last month.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Calculate the total value of unpaid invoices.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">How many invoices does each customer have?</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">How much did customer CUST-101 spend?</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                            <div class="copy-card">
+                                <span class="copy-text">Show voided invoices.</span>
+                                <button class="btn-copy" type="button">Copy</button>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

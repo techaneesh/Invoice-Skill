@@ -96,6 +96,26 @@ ALLOWED_FUNCTIONS = {
     "JSONEXTRACTSCALAR",
     "ARRAY_AGG",
     "STRING_AGG",
+    "GROUPCONCAT",
+    "TO_CHAR",
+    "TIMETOSTR",
+    "TIMESTAMPTRUNC",
+    "AGE",
+    "DATE_PART",
+    "NULLIF",
+    "ABS",
+    "CEIL",
+    "FLOOR",
+    "CONCAT",
+    "LENGTH",
+    "SUBSTRING",
+    "JSONB_ARRAY_LENGTH",
+    "ROW_NUMBER",
+    "RANK",
+    "DENSE_RANK",
+    "GREATEST",
+    "LEAST",
+    "DATE",
 }
 
 BLOCKED_FUNCTIONS = {
@@ -112,6 +132,30 @@ BLOCKED_FUNCTIONS = {
 }
 
 MAX_LIMIT = 100
+
+
+def _extract_projected_cols(node: exp.Expression | None) -> tuple[set[str], bool]:
+    """Return (projected column/alias names, has_star) for a CTE or subquery."""
+    cols: set[str] = set()
+    has_star = False
+    if node is None:
+        return cols, has_star
+
+    select_nodes = [node] if isinstance(node, exp.Select) else list(node.find_all(exp.Select))
+    for select_node in select_nodes:
+        for proj in select_node.expressions:
+            if isinstance(proj, exp.Star):
+                has_star = True
+            elif isinstance(proj, exp.Alias) and proj.alias:
+                cols.add(proj.alias.lower())
+            elif isinstance(proj, exp.Column) and proj.name:
+                if proj.name == "*":
+                    has_star = True
+                else:
+                    cols.add(proj.name.lower())
+        if isinstance(node, exp.Select):
+            break
+    return cols, has_star
 
 
 def validate_sql(sql_query: str, parameters: dict[str, Any] | None = None) -> str:
@@ -134,10 +178,15 @@ def validate_sql(sql_query: str, parameters: dict[str, Any] | None = None) -> st
     if not sql_query or not sql_query.strip():
         raise ValueError("SQL query cannot be empty.")
 
-    # 1. Parameter binding verification using regex
-    # Match named bind parameters :name (excluding double colon :: casts which are disallowed anyway)
-    # Negative lookbehind and lookahead to avoid ::
-    placeholders = set(re.findall(r"(?<!:):([a-zA-Z_][a-zA-Z0-9_]*)(?!:)", sql_query))
+    # 1. Strip single-quoted string literals before checking comments, :: casts, or :params
+    scrubbed_sql = re.sub(r"'(?:''|[^'])*'", "''", sql_query)
+    if "--" in scrubbed_sql or "/*" in scrubbed_sql or "*/" in scrubbed_sql:
+        raise ValueError("SQL comments are not allowed.")
+    if "::" in scrubbed_sql:
+        raise ValueError("PostgreSQL :: casting is not allowed; use CAST(col AS TYPE).")
+
+    # Match named bind parameters :name outside string literals
+    placeholders = set(re.findall(r"(?<!:):([a-zA-Z_][a-zA-Z0-9_]*)(?!:)", scrubbed_sql))
     param_keys = set(parameters.keys())
 
     missing_params = placeholders - param_keys
@@ -180,14 +229,27 @@ def validate_sql(sql_query: str, parameters: dict[str, Any] | None = None) -> st
     # 3. Table and Schema Allowlist
     # Build alias map: alias -> physical table name (or virtual 'item')
     alias_to_table: dict[str, str] = {}
-    cte_names: set[str] = set()
+    cte_cols: dict[str, tuple[set[str], bool]] = {}
+    subquery_cols: dict[str, tuple[set[str], bool]] = {}
+    select_aliases: set[str] = set()
 
     # Track CTEs if any
     with_clause = stmt.args.get("with")
     if with_clause:
         for cte in with_clause.expressions:
             if isinstance(cte, exp.CTE) and cte.alias:
-                cte_names.add(cte.alias.lower())
+                cte_cols[cte.alias.lower()] = _extract_projected_cols(cte.this)
+
+    # Track derived subqueries (FROM (...) AS sub)
+    for sub in stmt.find_all(exp.Subquery):
+        if sub.alias:
+            subquery_cols[sub.alias.lower()] = _extract_projected_cols(sub.this)
+
+    # Track SELECT output aliases allowed in ORDER BY / GROUP BY / HAVING
+    for sel in stmt.find_all(exp.Select):
+        for proj in sel.expressions:
+            if isinstance(proj, exp.Alias) and proj.alias:
+                select_aliases.add(proj.alias.lower())
 
     for table in stmt.find_all(exp.Table):
         # Schema verification
@@ -203,7 +265,7 @@ def validate_sql(sql_query: str, parameters: dict[str, Any] | None = None) -> st
         if tbl_name in ALLOWED_TABLES:
             alias_to_table[alias] = tbl_name
             alias_to_table[tbl_name] = tbl_name
-        elif tbl_name in cte_names:
+        elif tbl_name in cte_cols:
             alias_to_table[alias] = tbl_name
         elif tbl_name in {"item", "items"}:
             # Allow lateral alias if referenced as table
@@ -230,6 +292,14 @@ def validate_sql(sql_query: str, parameters: dict[str, Any] | None = None) -> st
     for col_set in ALLOWED_COLUMNS.values():
         all_allowed_columns.update(col_set)
 
+    derived_map: dict[str, tuple[set[str], bool]] = {**cte_cols, **subquery_cols}
+    all_derived_cols: set[str] = set()
+    any_derived_star = False
+    for proj_cols, has_star in derived_map.values():
+        all_derived_cols.update(proj_cols)
+        if has_star:
+            any_derived_star = True
+
     for col in stmt.find_all(exp.Column):
         col_name = col.name.lower()
         # Wildcard '*' is allowed
@@ -244,9 +314,18 @@ def validate_sql(sql_query: str, parameters: dict[str, Any] | None = None) -> st
                     raise ValueError(
                         f"Column '{col_name}' does not exist on table '{resolved_table}'."
                     )
-            elif resolved_table in cte_names:
-                # Column is on a valid CTE
-                pass
+            elif resolved_table in cte_cols:
+                proj_cols, has_star = cte_cols[resolved_table]
+                if not has_star and col_name not in proj_cols:
+                    raise ValueError(
+                        f"Column '{col_name}' does not exist on CTE '{resolved_table}'."
+                    )
+            elif table_qualifier in subquery_cols:
+                proj_cols, has_star = subquery_cols[table_qualifier]
+                if not has_star and col_name not in proj_cols:
+                    raise ValueError(
+                        f"Column '{col_name}' does not exist on subquery '{table_qualifier}'."
+                    )
             elif table_qualifier in ALLOWED_COLUMNS:
                 if col_name not in ALLOWED_COLUMNS[table_qualifier]:
                     raise ValueError(
@@ -257,8 +336,11 @@ def validate_sql(sql_query: str, parameters: dict[str, Any] | None = None) -> st
                     f"Unknown or disallowed table qualifier '{table_qualifier}' for column '{col_name}'."
                 )
         else:
-            # Unaliased column: must belong to at least one allowed table or CTE
-            if col_name not in all_allowed_columns and not cte_names:
+            # Allow SELECT output aliases in ORDER BY, GROUP BY, or HAVING
+            if col.find_ancestor(exp.Order, exp.Group, exp.Having) is not None and col_name in select_aliases:
+                continue
+            # Unaliased column: must belong to at least one allowed table or derived CTE/subquery column
+            if col_name not in all_allowed_columns and col_name not in all_derived_cols and not any_derived_star:
                 raise ValueError(
                     f"Column '{col_name}' is not in the allowed schema columns."
                 )
@@ -308,6 +390,9 @@ def validate_sql(sql_query: str, parameters: dict[str, Any] | None = None) -> st
                     exp.CurrentTimestamp,
                     exp.Extract,
                     exp.DateTrunc,
+                    exp.TimestampTrunc,
+                    exp.TimeToStr,
+                    exp.GroupConcat,
                     exp.Trim,
                     exp.JSONExtract,
                     exp.JSONExtractScalar,
@@ -329,6 +414,8 @@ def validate_sql(sql_query: str, parameters: dict[str, Any] | None = None) -> st
     else:
         # Extract limit value
         limit_expr = limit_node.expression
+        if isinstance(limit_expr, exp.Placeholder):
+            raise ValueError("LIMIT must be a fixed integer <= 100, not a parameter.")
         if isinstance(limit_expr, exp.Literal):
             try:
                 val = int(limit_expr.this)
@@ -345,13 +432,13 @@ def validate_sql(sql_query: str, parameters: dict[str, Any] | None = None) -> st
             limit_val = MAX_LIMIT
 
     if needs_limit_injection:
-        # If the original query already had a LIMIT clause, replace it
+        # If the original query already had a LIMIT clause, replace it cleanly
         if limit_node is not None:
-            # Replace existing limit with 100
-            limit_pattern = re.compile(r"\bLIMIT\s+\d+\b", re.IGNORECASE)
+            limit_pattern = re.compile(r"\bLIMIT\s+(?:ALL|-?\d+)\b", re.IGNORECASE)
             if limit_pattern.search(sql_query):
                 validated_sql = limit_pattern.sub(f"LIMIT {limit_val}", sql_query)
                 return validated_sql.strip()
+            raise ValueError("LIMIT must be a fixed integer <= 100.")
 
         # Otherwise append LIMIT 100
         validated_sql = sql_query.rstrip("; \t\n") + f" LIMIT {limit_val}"
@@ -383,8 +470,7 @@ STRICT OUTPUT REQUIREMENTS:
 2. ALL filter values (ids, dates, amounts, statuses) MUST be bound via named parameters (`:param_name`).
 3. Never interpolate raw user inputs into the query string.
 4. Do NOT use PostgreSQL `::` casting (e.g. `::numeric`). Use `CAST(col AS NUMERIC)` instead.
-5. Exclude void invoices unless explicitly asked.
-6. Return ONLY the JSON object, with no markdown formatting or extra text.
+5. Return ONLY the JSON object, with no markdown formatting or extra text.
 """.strip()
 
     user_prompt = f"User Question: {user_question}"

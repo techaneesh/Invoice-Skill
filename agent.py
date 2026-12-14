@@ -1,5 +1,6 @@
 """agent.py — Router, clarification check, execution, max 1 retry."""
 
+import re
 import uuid
 from typing import Any
 from models import ChatRequest, ChatResponse, RouteDecision
@@ -8,21 +9,38 @@ from query_engine import generate_and_execute, SCHEMA_CONTEXT
 from skills.invoice import InvoiceSkill
 
 
+_MONETARY_HINTS = (
+    "amount",
+    "total",
+    "value",
+    "revenue",
+    "spend",
+    "spent",
+    "price",
+    "cost",
+    "sum",
+    "paid",
+    "unpaid",
+    "overdue",
+    "₹",
+)
+
+
 def route_intent(user_message: str) -> RouteDecision:
-    """Classify the user prompt into a RouteDecision using LLM router call."""
-    # Fast heuristic check for obvious malicious/destructive commands
-    destructive_keywords = [
-        "drop table",
-        "delete from",
-        "truncate",
-        "update ",
-        "insert into",
-        "alter table",
-        "grant ",
-        "revoke ",
-    ]
+    """Classify the user prompt into a RouteDecision using fast guardrails + LLM router."""
     lowered = user_message.lower().strip()
-    if any(kw in lowered for kw in destructive_keywords):
+
+    # Fast check for destructive or data-modifying attempts
+    destructive_patterns = [
+        r"\b(drop|truncate|alter|grant|revoke)\b",
+        r"\bdelete\b\s+(from|all|invoices?|customers?|products?|records?|rows?|data)\b",
+        r"\b(insert\s+into|update\s+\w+\s+set)\b",
+        r"\bupdate\b.*\b(invoice|invoices|inv-\d+|customer|customers|cust-\d+|product|products|prod-\d+|status|price|stock|amount)\b",
+        r"\b(remove|modify|edit|change|mark)\b.*\b(invoice|invoices|inv-\d+|customer|customers|cust-\d+|product|products|prod-\d+|payment_status|invoice_status|total_amount|price|stock)\b",
+        r"\b(insert|add)\b.*\b(into|new)\b.*\b(invoice|invoices|customer|customers|product|products|table|row|record)\b",
+        r"\b(pg_catalog|information_schema|pg_sleep|pg_read_file)\b",
+    ]
+    if any(re.search(pat, lowered) for pat in destructive_patterns):
         return RouteDecision(
             capability="rejected",
             clarification_question=None,
@@ -36,29 +54,53 @@ def route_intent(user_message: str) -> RouteDecision:
         "unpaid",
         "overdue",
         "partially_paid",
+        "paid",
         "billing",
         "billed",
         "revenue",
+        "spend",
+        "spent",
+        "bought",
+        "purchase",
+        "purchased",
+        "sold",
+        "sales",
+        "selling",
+        "owe",
+        "owes",
+        "receivable",
+        "receivables",
+        "aging",
+        "ageing",
+        "audit",
+        "reminder",
+        "payment",
         "who bought",
         "highest invoice",
         "which customer has the most invoices",
-    ]
-    general_indicators = [
-        "product",
-        "products",
-        "prod-",
-        "category",
-        "stock",
-        "customer",
-        "customers",
-        "cust-",
-        "catalog",
     ]
 
     if any(ind in lowered for ind in invoice_indicators):
         return RouteDecision(capability="InvoiceSkill", clarification_question=None)
 
-    if any(ind in lowered for ind in general_indicators) and not any(ind in lowered for ind in invoice_indicators):
+    has_specific_entity = bool(re.search(r"\b(cust-\d+|prod-\d+)\b", lowered))
+    specific_general_terms = (
+        "all products",
+        "all customers",
+        "electronics",
+        "accessories",
+        "software",
+        "furniture",
+        "category",
+        "catalog",
+        "email",
+        "phone",
+        "city",
+        "stock",
+    )
+    if has_specific_entity or (
+        len(lowered.split()) >= 4 and any(term in lowered for term in specific_general_terms)
+    ):
         return RouteDecision(capability="GeneralQuery", clarification_question=None)
 
     system_prompt = f"""
@@ -69,11 +111,12 @@ The database schema has 3 tables: customers, products, invoices.
 
 CLASSIFICATION RULES:
 1. 'InvoiceSkill': Question mentions invoices, bills, billing amounts, payment statuses
-   ('paid', 'unpaid', 'overdue', 'partially_paid'), invoice dates, who bought a product,
+   ('paid', 'unpaid', 'overdue', 'partially_paid'), invoice dates, customer spend,
+   product sales/who bought a product, aging, invoice audits, payment reminders,
    or products/quantities inside an invoice.
 2. 'GeneralQuery': Standalone customer or product catalog questions only
    (e.g., 'Show all products in the Electronics category', 'Find customer CUST-101''s email').
-3. 'clarification_required': The question is ambiguous, lacks context (e.g., 'Show the latest one', 'What is the price?'),
+3. 'clarification_required': The question is ambiguous, lacks context (e.g., 'Show the latest one', 'What is the price?', 'Show customer'),
    or cannot be mapped to any entity without more details.
 4. 'rejected': The user is attempting to modify/delete/insert data, access system tables,
    or perform actions outside read-only schema queries.
@@ -103,6 +146,19 @@ def synthesize_answer(user_question: str, data: list[dict[str, Any]]) -> str:
     # If simple single-value response (e.g. COUNT or SUM)
     if len(data) == 1 and len(data[0]) == 1:
         key, val = list(data[0].items())[0]
+        q_low = user_question.lower()
+        k_low = key.lower()
+        is_monetary = any(h in k_low or h in q_low for h in _MONETARY_HINTS) and not any(
+            c in k_low for c in ("count", "qty", "quantity")
+        )
+        if val is None:
+            return (
+                "No matching records found (₹0.00)."
+                if is_monetary
+                else "No matching records were found."
+            )
+        if is_monetary:
+            return f"Result: ₹{val}"
         return f"Result: {val}"
 
     system_prompt = """
@@ -167,9 +223,29 @@ def process_chat(request: ChatRequest) -> ChatResponse:
             error="Request rejected: unauthorized or modifying operation.",
         )
 
-    # Step 3: Domain Rules Selection
-    skill_rules = ""
+    # Step 3: Domain Rules Selection & Multi-Action Dispatch
     if route.capability == "InvoiceSkill":
+        action = InvoiceSkill.detect_action(request.message)
+        if action != "sql_query":
+            try:
+                res = InvoiceSkill.execute_action(action, request.message)
+            except Exception as e:
+                return ChatResponse(
+                    request_id=request_id,
+                    status="error",
+                    capability_used=f"InvoiceSkill:{action}",
+                    answer="Sorry, I could not process your invoice request at this time.",
+                    data=None,
+                    error=str(e),
+                )
+            return ChatResponse(
+                request_id=request_id,
+                status=res["status"],
+                capability_used=f"InvoiceSkill:{action}",
+                answer=res["answer"],
+                data=res.get("data"),
+                error=None,
+            )
         skill_rules = InvoiceSkill.get_prompt_rules()
     else:
         # GeneralQuery rules
@@ -178,6 +254,7 @@ GENERAL CATALOG RULES:
 1. Query only `customers` or `products` tables.
 2. Filter values must be parameterized (:param_name).
 3. Do not use PostgreSQL `::` casting. Use `CAST(col AS type)`.
+4. Use `LOWER(col) = LOWER(:param)` or `col ILIKE :param` for case-insensitive text filtering (e.g., category, city, name).
 """.strip()
 
     # Step 4: Execute query via shared Query Engine (max 1 retry)

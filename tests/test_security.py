@@ -108,3 +108,50 @@ def test_parameter_binding_validation():
         {"status": "paid"},
     )
     assert ":status" in valid_sql
+
+
+def test_order_by_select_alias_allowed():
+    sql = """
+    SELECT c.name, COUNT(i.id) AS invoice_count
+    FROM customers AS c
+    LEFT JOIN invoices AS i ON c.customer_id = i.customer_id
+    GROUP BY c.name
+    ORDER BY invoice_count DESC
+    LIMIT 100
+    """.strip()
+    validated = validate_sql(sql)
+    assert "ORDER BY invoice_count DESC" in validated
+
+
+def test_subquery_validation_and_cte_column_enforcement():
+    sub_sql = """
+    SELECT sub.customer_id, sub.total_spent
+    FROM (
+        SELECT customer_id, SUM(total_amount) AS total_spent
+        FROM invoices
+        GROUP BY customer_id
+    ) AS sub
+    ORDER BY sub.total_spent DESC
+    """.strip()
+    validated = validate_sql(sub_sql)
+    assert "LIMIT 100" in validated.upper()
+
+    with pytest.raises(ValueError, match="does not exist on subquery"):
+        validate_sql("SELECT sub.secret FROM (SELECT customer_id FROM invoices) AS sub")
+
+    with pytest.raises(ValueError, match="not in the allowed schema columns"):
+        validate_sql("WITH t AS (SELECT 1 AS x) SELECT password FROM customers")
+
+
+def test_comments_and_string_literal_colons_and_param_limit():
+    with pytest.raises(ValueError, match="comments"):
+        validate_sql("SELECT customer_id FROM customers -- comment")
+
+    with pytest.raises(ValueError, match="parameter"):
+        validate_sql("SELECT customer_id FROM customers LIMIT :lim", {"lim": 10})
+
+    ok_sql = validate_sql(
+        "SELECT customer_id FROM customers WHERE email = :email OR city = 'a:b'",
+        {"email": "aarav.sharma@example.com"},
+    )
+    assert ":email" in ok_sql

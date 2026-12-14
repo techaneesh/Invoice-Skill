@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Invoice & Database Assistant</title>
+    <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-page="chat">
+    <div class="app-shell">
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="brand-logo">🧾</div>
+                <div>
+                    <div class="brand-title">Invoice Agent</div>
+                    <div class="brand-sub">AI Skill &amp; DB POC</div>
+                </div>
+            </div>
+
+            <div>
+                <div class="nav-section-label">Workspace</div>
+                <nav class="nav-list">
+                    <a class="nav-link active" href="index.html">💬 AI Chat Assistant</a>
+                    <a class="nav-link" href="demo-guide.html">📘 Skill &amp; Demo Guide</a>
+                </nav>
+            </div>
+
+            <div class="sidebar-spacer"></div>
+
+            <div class="status-panel">
+                <div class="nav-section-label">System Status</div>
+                <div class="status-row">
+                    <span>Backend API</span>
+                    <span id="status-api" class="status-pill warn"><span class="status-dot"></span>Checking</span>
+                </div>
+                <div class="status-row">
+                    <span>PostgreSQL</span>
+                    <span id="status-db" class="status-pill warn"><span class="status-dot"></span>Checking</span>
+                </div>
+            </div>
+
+            <button id="clear-chat-btn" class="btn-clear" type="button">🗑️ Clear Chat</button>
+        </aside>
+
+        <main class="main-area">
+            <header class="mobile-bar">
+                <div class="brand-title">🧾 Invoice Agent</div>
+                <nav class="mobile-nav">
+                    <a class="active" href="index.html">Chat</a>
+                    <a href="demo-guide.html">Demo Guide</a>
+                </nav>
+            </header>
+
+            <div id="chat-scroll" class="chat-scroll">
+                <div class="chat-container">
+                    <section id="welcome-state" class="welcome-wrap">
+                        <div class="hero-banner">
+                            <div class="hero-eyebrow">Read-Only PostgreSQL • SQLGlot AST • InvoiceSkill</div>
+                            <h1>AI Invoice &amp; Database Assistant</h1>
+                            <p>Ask natural-language questions across customers, products, and invoices. Open <strong>Skill &amp; Demo Guide</strong> on the left to review each capability and copy sample questions in 1 click.</p>
+                        </div>
+
+                        <div class="feature-grid">
+                            <div class="feature-card">
+                                <div class="feature-icon">💬</div>
+                                <h3>General DB Queries</h3>
+                                <p>Lookup customer contacts, cities, product categories, catalog prices, and stock levels with <strong>GeneralQuery</strong>.</p>
+                            </div>
+                            <div class="feature-card emerald">
+                                <div class="feature-icon">🧾</div>
+                                <h3>InvoiceSkill (AI + 4 Tools)</h3>
+                                <p>Handles open-ended invoice SQL plus deterministic Summary, Receivables/Aging, Audit, and Reminder tools.</p>
+                            </div>
+                            <div class="feature-card cyan">
+                                <div class="feature-icon">🛡️</div>
+                                <h3>Read-Only Guardrails</h3>
+                                <p>Blocks destructive prompts, validates SQLGlot AST allowlists, and runs inside read-only transactions.</p>
+                            </div>
+                        </div>
+                    </section>
+
+                    <div id="messages-list"></div>
+                </div>
+            </div>
+
+            <footer class="composer-bar">
+                <form id="chat-form" class="composer-form">
+                    <textarea
+                        id="chat-input"
+                        class="composer-input"
+                        rows="1"
+                        placeholder="Ask a question about invoices, customers, or products..."
+                        maxlength="1000"
+                    ></textarea>
+                    <button id="send-btn" class="btn-send" type="submit" aria-label="Send message">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="22" y1="2" x2="11" y2="13"></line>
+                            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                        </svg>
+                    </button>
+                </form>
+            </footer>
+        </main>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

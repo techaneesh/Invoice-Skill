@@ -89,27 +89,21 @@ If connecting via **pgAdmin 4**:
 
 To run the application, open **two separate terminal windows**:
 
-### Terminal 1: Start FastAPI Backend Server
+### Option A: Single-Server HTML/CSS/JS Frontend + API (Recommended)
 ```powershell
-# Activate venv if needed:
-.venv\Scripts\Activate.ps1
-
-# Run backend:
-uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+py -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ```
-- API is running at: `http://127.0.0.1:8000`
-- API documentation: `http://127.0.0.1:8000/docs`
-- Health check: `http://127.0.0.1:8000/health`
+- **AI Chat UI:** `http://127.0.0.1:8000/`
+- **Skill & Demo Guide (1-click copy questions):** `http://127.0.0.1:8000/demo-guide`
+- **API documentation:** `http://127.0.0.1:8000/docs`
+- **Health check:** `http://127.0.0.1:8000/health`
 
-### Terminal 2: Start Streamlit Frontend Chat UI
+### Option B: Streamlit Frontend (Optional, 2 Terminals)
+Terminal 1 (`uvicorn` above) + Terminal 2:
 ```powershell
-# Activate venv if needed:
-.venv\Scripts\Activate.ps1
-
-# Run frontend:
-streamlit run app.py
+py -m streamlit run app.py
 ```
-- Streamlit UI will open automatically in your browser at: **`http://localhost:8501`**
+- Streamlit UI: **`http://localhost:8501`** | Demo Guide: **`http://localhost:8501/demo-guide`**
 
 ---
 
@@ -128,7 +122,12 @@ Once `http://localhost:8501` is open, click any of the quick buttons in the side
 9. **"Calculate the total value of unpaid invoices."** *(Header-only aggregation, no double counting)*
 10. **"Show all products in the electronics category."** *(GeneralQuery catalog lookup)*
 11. **"Find customer CUST-101's email."** *(GeneralQuery customer lookup)*
-12. **"How many invoices does each customer have?"** *(Aggregates invoices per customer)*
+12. **"How many invoices does each customer have?"** *(LEFT JOIN aggregates invoices per customer)*
+13. **"How much did customer CUST-101 spend?"** *(Cross-table customer spend via InvoiceSkill)*
+14. **"Show full invoice summary for INV-205."** *(Deterministic invoice breakdown)*
+15. **"Show receivables and aging summary."** *(Payment status totals & age buckets)*
+16. **"Audit all invoices for calculation errors or price mismatches."** *(Integrity & catalog price drift check)*
+17. **"Draft a payment reminder email for CUST-107."** *(Grounded follow-up draft)*
 
 ---
 
@@ -144,6 +143,7 @@ All 32 tests will run:
 - `test_security.py`: SQL injection prevention, DDL/DML blocking, table/column allowlists, LIMIT 100 enforcement.
 - `test_query_engine.py`: JSONB lateral queries, no double counting, Pydantic seed validations.
 - `test_routing.py`: InvoiceSkill vs GeneralQuery classification and malicious prompt rejection.
+- `test_invoice_skill.py`: Multi-capability deterministic InvoiceSkill actions (`invoice_summary`, `receivables_summary`, `invoice_audit`, `payment_reminder`).
 - `test_api.py`: FastAPI endpoints and Decimal string serialization.
 
 ---
@@ -152,11 +152,22 @@ All 32 tests will run:
 
 ```text
 Invoice-Skill/
-├── app.py                   # Streamlit chat interface
+├── frontend/
+│   ├── index.html           # Modern HTML/CSS/JS AI Chat UI
+│   ├── demo-guide.html      # Separate Skill & Demo Guide page
+│   ├── styles.css           # Midnight indigo glassmorphic design system
+│   └── app.js               # Fetch API client, table renderer & copy logic
+├── .streamlit/
+│   └── config.toml        # Executive dark slate Streamlit theme
+├── ui/
+│   ├── chat_page.py         # Minimal corporate chat workspace
+│   ├── demo_guide.py        # Separate /demo-guide playbook & copyable questions
+│   └── styles.py            # Corporate CSS and skill pill badges
+├── app.py                   # Streamlit multi-page navigation & status sidebar
 ├── main.py                  # FastAPI REST endpoints (/health, /api/chat)
 ├── agent.py                 # Intent routing, execution orchestrator, answer synthesis
 ├── skills/
-│   └── invoice.py           # InvoiceSkill prompt rules & JSONB expansion queries
+│   └── invoice.py           # InvoiceSkill SQL rules & deterministic invoice actions
 ├── query_engine.py          # SQLGlot AST validation & safe execution
 ├── database.py              # Read-only transaction execution & Decimal formatting
 ├── llm_client.py            # Gemini & OpenAI client adapter

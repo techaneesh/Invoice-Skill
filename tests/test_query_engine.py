@@ -108,19 +108,58 @@ def test_seed_validation_catches_non_positive_quantity():
 
 
 def test_header_aggregation_prevents_double_counting():
-    """Header-only aggregation query must sum total_amount without multiplying line items."""
-    # When calculating total value of unpaid invoices, standard query should be:
-    # SELECT SUM(total_amount) FROM invoices WHERE invoice_status = 'issued' AND payment_status = 'unpaid'
-    # From seed data:
-    # - INV-202 (unpaid, issued): 2500.00 (5 items of PROD-103)
-    # - INV-205 (unpaid, issued): 47700.00 (3 items)
-    # Total should be 2500.00 + 47700.00 = 50200.00
-    # Note: INV-204 is void (8000.00), so excluded.
-    # Note: INV-203 is overdue (not unpaid).
-    expected_sum = Decimal("2500.00") + Decimal("47700.00")
-    assert expected_sum == Decimal("50200.00")
+    """Header-only aggregation query validates cleanly and matches the 20-invoice unpaid issued sum."""
+    sql = """
+    SELECT COALESCE(SUM(total_amount), 0) AS total_unpaid
+    FROM invoices
+    WHERE invoice_status = :invoice_status
+      AND payment_status = :payment_status
+    LIMIT 100
+    """.strip()
+    validated = validate_sql(sql, {"invoice_status": "issued", "payment_status": "unpaid"})
+    assert "SUM(total_amount)" in validated
+    assert "jsonb_array_elements" not in validated.lower()
 
-    # If line items were expanded:
-    # INV-205 has 3 line items, so total_amount would be summed 3 times (47700 * 3) -> double-counting!
-    double_counted_sum = Decimal("2500.00") + (Decimal("47700.00") * 3)
-    assert expected_sum != double_counted_sum
+    # From 20-invoice seed data:
+    # Unpaid + issued: INV-202 (2500) + INV-205 (47700) + INV-212 (27000) + INV-218 (7000) + INV-220 (60000) = 144200.00
+    # Void excluded: INV-204 (8000), INV-215 (5400)
+    expected_sum = sum(
+        Decimal(str(inv["total_amount"]))
+        for inv in RAW_INVOICES_DATA
+        if inv["invoice_status"] == "issued" and inv["payment_status"] == "unpaid"
+    )
+    assert expected_sum == Decimal("144200.00")
+
+
+def test_analytical_and_date_trunc_functions_pass_validation():
+    """Verify DATE_TRUNC, TO_CHAR, STRING_AGG, ROW_NUMBER, AGE, and JSONB_ARRAY_LENGTH pass SQLGlot AST check."""
+    last_month_sql = """
+    SELECT invoice_number, total_amount
+    FROM invoices
+    WHERE invoice_status = :invoice_status
+      AND invoice_date >= DATE_TRUNC('month', CURRENT_DATE - INTERVAL '1 month')
+      AND invoice_date < DATE_TRUNC('month', CURRENT_DATE)
+    LIMIT 100
+    """.strip()
+    assert "DATE_TRUNC" in validate_sql(last_month_sql, {"invoice_status": "issued"})
+
+    monthly_sql = """
+    SELECT TO_CHAR(invoice_date, 'YYYY-MM') AS month,
+           COALESCE(SUM(total_amount), 0) AS revenue,
+           STRING_AGG(invoice_number, ',') AS invoices_list
+    FROM invoices
+    WHERE invoice_status = :invoice_status
+    GROUP BY month
+    ORDER BY month ASC
+    LIMIT 100
+    """.strip()
+    assert "TO_CHAR" in validate_sql(monthly_sql, {"invoice_status": "issued"})
+
+    window_sql = """
+    SELECT customer_id, invoice_number, JSONB_ARRAY_LENGTH(items) AS item_count,
+           ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY invoice_date DESC) AS rn
+    FROM invoices
+    WHERE invoice_status = :invoice_status
+    LIMIT 100
+    """.strip()
+    assert "ROW_NUMBER" in validate_sql(window_sql, {"invoice_status": "issued"})

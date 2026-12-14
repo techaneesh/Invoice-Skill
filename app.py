@@ -1,13 +1,35 @@
-"""app.py — Streamlit chat UI for Invoice Agent POC."""
+"""app.py — Multi-page Streamlit entry router for Invoice Agent POC."""
 
 import os
 import requests
 import streamlit as st
 from dotenv import load_dotenv
 
+from ui.chat_page import render_chat_page
+from ui.demo_guide import render_demo_guide_page
+from ui.styles import inject_corporate_css
+
 load_dotenv()
 
 API_URL = os.getenv("API_URL", "http://localhost:8000")
+
+
+@st.cache_data(ttl=10)
+def check_backend_health(api_url: str) -> tuple[str, str | None]:
+    """Check FastAPI and DB health with short caching to avoid UI reruns stalling."""
+    try:
+        health_resp = requests.get(f"{api_url}/health", timeout=3)
+        if health_resp.status_code == 200:
+            return "ok", None
+        return "db_unavailable", None
+    except Exception as e:
+        return "offline", str(e)
+
+
+def chat_page_view() -> None:
+    """Wrapper view for the main AI Chat Assistant page."""
+    render_chat_page(API_URL)
+
 
 st.set_page_config(
     page_title="AI Agent with Invoice Skill",
@@ -15,115 +37,50 @@ st.set_page_config(
     layout="wide",
 )
 
-st.title("🧾 AI Agent with Invoice Skill (POC)")
-st.caption("Ask natural-language questions about customers, products, and invoices.")
+inject_corporate_css()
 
-# Sidebar with demo questions and status
+chat_page = st.Page(
+    chat_page_view,
+    title="AI Chat Assistant",
+    icon="💬",
+    default=True,
+)
+guide_page = st.Page(
+    render_demo_guide_page,
+    title="Skill & Demo Guide",
+    icon="📘",
+    url_path="demo-guide",
+)
+
+pg = st.navigation([chat_page, guide_page])
+
 with st.sidebar:
-    st.header("⚡ Quick Demo Questions")
-    demo_questions = [
-        "Show invoice INV-205.",
-        "Show the latest invoice for customer CUST-101.",
-        "Which customer does invoice INV-205 belong to?",
-        "Which products are included in invoice INV-205?",
-        "Show each product's quantity and price in invoice INV-205.",
-        "Show all unpaid invoices.",
-        "Show unpaid invoices above ₹10,000.",
-        "Find invoices issued last month.",
-        "Calculate the total value of unpaid invoices.",
-        "Show all products in the electronics category.",
-        "Find customer CUST-101's email.",
-        "How many invoices does each customer have?",
-    ]
+    st.markdown(
+        """
+        <div class="sidebar-brand">
+            <p class="sidebar-brand-title">🧾 Invoice Agent POC</p>
+            <p class="sidebar-brand-sub">Natural-Language DB & InvoiceSkill</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.divider()
 
-    for q in demo_questions:
-        if st.button(q, key=f"btn_{q}"):
-            st.session_state["pending_prompt"] = q
-
-    st.markdown("---")
     st.subheader("System Status")
-    try:
-        health_resp = requests.get(f"{API_URL}/health", timeout=3)
-        if health_resp.status_code == 200:
-            st.success("Backend: Connected 🟢")
-            st.success("Database: Connected 🟢")
-        else:
-            st.warning("Backend: Connected 🟢 | DB: Unavailable 🟠")
-    except Exception:
-        st.error("Backend: Offline 🔴")
+    health_state, _ = check_backend_health(API_URL)
+    if health_state == "ok":
+        st.markdown('<div class="status-badge status-ok"><span>Backend API</span><span>● Online</span></div>', unsafe_allow_html=True)
+        st.markdown('<div class="status-badge status-ok"><span>PostgreSQL DB</span><span>● Connected</span></div>', unsafe_allow_html=True)
+    elif health_state == "db_unavailable":
+        st.markdown('<div class="status-badge status-ok"><span>Backend API</span><span>● Online</span></div>', unsafe_allow_html=True)
+        st.markdown('<div class="status-badge status-warn"><span>PostgreSQL DB</span><span>● Unavailable</span></div>', unsafe_allow_html=True)
+    else:
+        st.markdown('<div class="status-badge status-err"><span>Backend API</span><span>● Offline</span></div>', unsafe_allow_html=True)
+        st.markdown('<div class="status-badge status-err"><span>PostgreSQL DB</span><span>● Unreachable</span></div>', unsafe_allow_html=True)
 
-# Initialize chat message history
-if "messages" not in st.session_state:
-    st.session_state.messages = []
+    st.divider()
+    if st.button("🗑️ Clear Chat", use_container_width=True):
+        st.session_state.messages = []
+        st.rerun()
 
-# Display conversation history
-for msg in st.session_state.messages:
-    with st.chat_message(msg["role"]):
-        st.markdown(msg["content"])
-        if msg.get("badge"):
-            st.caption(f"🏷️ Skill Used: **{msg['badge']}**")
-        if msg.get("data"):
-            st.dataframe(msg["data"], use_container_width=True)
-
-# Determine user input (from chat_input or demo button click)
-user_prompt = st.chat_input("Type your question here...")
-if st.session_state.get("pending_prompt"):
-    user_prompt = st.session_state.pop("pending_prompt")
-
-if user_prompt:
-    # 1. Render user message
-    st.session_state.messages.append({"role": "user", "content": user_prompt})
-    with st.chat_message("user"):
-        st.markdown(user_prompt)
-
-    # 2. Call backend API
-    with st.chat_message("assistant"):
-        with st.spinner("Analyzing request and executing query..."):
-            try:
-                resp = requests.post(
-                    f"{API_URL}/api/chat",
-                    json={"message": user_prompt, "session_id": "streamlit-session"},
-                    timeout=30,
-                )
-                payload = resp.json()
-            except Exception as e:
-                payload = {
-                    "status": "error",
-                    "answer": f"Failed to connect to backend API: {e}",
-                    "data": None,
-                    "capability_used": None,
-                }
-
-        status = payload.get("status", "error")
-        answer = payload.get("answer", "")
-        data = payload.get("data")
-        badge = payload.get("capability_used")
-
-        # Render corresponding status view
-        if status == "clarification_required":
-            st.warning(f"⚠️ {answer}")
-        elif status == "not_found":
-            st.info(f"ℹ️ {answer}")
-        elif status == "error":
-            st.error(f"❌ {answer}")
-            if payload.get("error"):
-                with st.expander("Error details"):
-                    st.code(payload["error"])
-        else:
-            st.markdown(answer)
-
-        if badge:
-            st.caption(f"🏷️ Skill Used: **{badge}**")
-
-        if data:
-            st.dataframe(data, use_container_width=True)
-
-        # Append to message history
-        st.session_state.messages.append(
-            {
-                "role": "assistant",
-                "content": answer,
-                "badge": badge,
-                "data": data,
-            }
-        )
+pg.run()

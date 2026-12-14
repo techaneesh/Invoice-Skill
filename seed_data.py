@@ -1,5 +1,7 @@
 """seed_data.py — Pydantic-validated synthetic dataset generator and populator."""
 
+import calendar
+from datetime import date
 import json
 from decimal import Decimal
 import os
@@ -9,6 +11,21 @@ from dotenv import load_dotenv
 from models import LineItem, InvoiceSeed
 
 load_dotenv()
+
+
+def _months_ago_date(months_ago: int, day: int, cap_today: bool = False) -> str:
+    """Return an ISO-8601 date string relative to today without exceeding month length."""
+    today = date.today()
+    year = today.year
+    month = today.month - months_ago
+    while month <= 0:
+        month += 12
+        year -= 1
+    max_day = calendar.monthrange(year, month)[1]
+    safe_day = min(day, max_day)
+    if cap_today and months_ago == 0:
+        safe_day = min(safe_day, today.day)
+    return date(year, month, safe_day).isoformat()
 
 CUSTOMERS_DATA = [
     {
@@ -320,7 +337,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-201",
         "customer_id": "CUST-101",
-        "invoice_date": "2026-09-05",
+        "invoice_date": _months_ago_date(2, 5),
         "items": [
             {
                 "product_id": "PROD-101",
@@ -336,7 +353,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-202",
         "customer_id": "CUST-102",
-        "invoice_date": "2026-09-15",
+        "invoice_date": _months_ago_date(2, 15),
         "items": [
             {
                 "product_id": "PROD-103",
@@ -352,7 +369,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-203",
         "customer_id": "CUST-101",
-        "invoice_date": "2026-09-20",
+        "invoice_date": _months_ago_date(2, 20),
         "items": [
             {
                 "product_id": "PROD-102",
@@ -368,7 +385,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-204",
         "customer_id": "CUST-103",
-        "invoice_date": "2026-10-01",
+        "invoice_date": _months_ago_date(1, 1),
         "items": [
             {
                 "product_id": "PROD-104",
@@ -384,7 +401,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-205",
         "customer_id": "CUST-101",
-        "invoice_date": "2026-10-10",
+        "invoice_date": _months_ago_date(1, 10),
         "items": [
             {
                 "product_id": "PROD-101",
@@ -412,7 +429,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-206",
         "customer_id": "CUST-104",
-        "invoice_date": "2026-10-15",
+        "invoice_date": _months_ago_date(1, 15),
         "items": [
             {
                 "product_id": "PROD-103",
@@ -434,7 +451,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-207",
         "customer_id": "CUST-105",
-        "invoice_date": "2026-09-10",
+        "invoice_date": _months_ago_date(2, 10),
         "items": [
             {
                 "product_id": "PROD-106",
@@ -456,7 +473,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-208",
         "customer_id": "CUST-106",
-        "invoice_date": "2026-09-18",
+        "invoice_date": _months_ago_date(2, 18),
         "items": [
             {
                 "product_id": "PROD-107",
@@ -472,7 +489,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-209",
         "customer_id": "CUST-107",
-        "invoice_date": "2026-09-25",
+        "invoice_date": _months_ago_date(2, 25),
         "items": [
             {
                 "product_id": "PROD-108",
@@ -494,7 +511,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-210",
         "customer_id": "CUST-108",
-        "invoice_date": "2026-10-02",
+        "invoice_date": _months_ago_date(1, 2),
         "items": [
             {
                 "product_id": "PROD-109",
@@ -516,7 +533,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-211",
         "customer_id": "CUST-109",
-        "invoice_date": "2026-10-05",
+        "invoice_date": _months_ago_date(1, 5),
         "items": [
             {
                 "product_id": "PROD-110",
@@ -532,7 +549,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-212",
         "customer_id": "CUST-110",
-        "invoice_date": "2026-10-08",
+        "invoice_date": _months_ago_date(1, 8),
         "items": [
             {
                 "product_id": "PROD-111",
@@ -554,7 +571,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-213",
         "customer_id": "CUST-111",
-        "invoice_date": "2026-10-11",
+        "invoice_date": _months_ago_date(1, 11),
         "items": [
             {
                 "product_id": "PROD-112",
@@ -570,7 +587,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-214",
         "customer_id": "CUST-112",
-        "invoice_date": "2026-10-12",
+        "invoice_date": _months_ago_date(0, 2, cap_today=True),
         "items": [
             {
                 "product_id": "PROD-113",
@@ -592,7 +609,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-215",
         "customer_id": "CUST-113",
-        "invoice_date": "2026-10-13",
+        "invoice_date": _months_ago_date(0, 4, cap_today=True),
         "items": [
             {
                 "product_id": "PROD-117",
@@ -608,7 +625,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-216",
         "customer_id": "CUST-114",
-        "invoice_date": "2026-10-14",
+        "invoice_date": _months_ago_date(0, 6, cap_today=True),
         "items": [
             {
                 "product_id": "PROD-119",
@@ -630,7 +647,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-217",
         "customer_id": "CUST-115",
-        "invoice_date": "2026-10-15",
+        "invoice_date": _months_ago_date(0, 8, cap_today=True),
         "items": [
             {
                 "product_id": "PROD-120",
@@ -652,7 +669,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-218",
         "customer_id": "CUST-116",
-        "invoice_date": "2026-10-16",
+        "invoice_date": _months_ago_date(0, 10, cap_today=True),
         "items": [
             {
                 "product_id": "PROD-106",
@@ -668,7 +685,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-219",
         "customer_id": "CUST-117",
-        "invoice_date": "2026-10-17",
+        "invoice_date": _months_ago_date(0, 12, cap_today=True),
         "items": [
             {
                 "product_id": "PROD-108",
@@ -690,7 +707,7 @@ RAW_INVOICES_DATA = [
     {
         "invoice_number": "INV-220",
         "customer_id": "CUST-118",
-        "invoice_date": "2026-10-18",
+        "invoice_date": _months_ago_date(0, 14, cap_today=True),
         "items": [
             {
                 "product_id": "PROD-101",
